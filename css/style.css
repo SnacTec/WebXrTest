@@ -1,0 +1,92 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: radial-gradient(circle at 50% 30%, #1d3557 0%, #0b1320 70%);
+  color: #f1f5f9;
+  overflow: hidden;
+}
+
+canvas { display: block; }
+
+#overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+#overlay > * { pointer-events: auto; }
+
+#intro {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 1rem;
+  padding: 8vh 1.5rem 1.5rem;
+  text-align: center;
+}
+
+#intro h1 { margin: 0; font-size: 2rem; }
+#intro p { margin: 0; max-width: 28rem; line-height: 1.5; opacity: 0.9; }
+
+#ar-button {
+  padding: 0.9rem 2.2rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+  border: none;
+  border-radius: 999px;
+  background: #e63946;
+  color: #fff;
+  box-shadow: 0 6px 20px rgba(230, 57, 70, 0.45);
+  cursor: pointer;
+}
+
+#ar-button:disabled {
+  background: #475569;
+  box-shadow: none;
+  cursor: default;
+}
+
+.message {
+  padding: 0.9rem 1.1rem;
+  border-radius: 0.75rem;
+  background: rgba(30, 27, 10, 0.85);
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  color: #fde68a;
+  font-size: 0.95rem;
+}
+
+#hint {
+  position: absolute;
+  left: 50%;
+  bottom: 2.5rem;
+  transform: translateX(-50%);
+  width: calc(100% - 2rem);
+  max-width: 26rem;
+  padding: 0.7rem 1rem;
+  border-radius: 0.75rem;
+  background: rgba(15, 23, 42, 0.7);
+  text-align: center;
+  font-size: 0.95rem;
+}
+
+#exit-button {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  padding: 0.5rem 0.9rem;
+  border: none;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.7);
+  color: #fff;
+  font-size: 0.95rem;
+}
+
+/* Während AR läuft: Hintergrund transparent, Intro aus */
+body.ar-active { background: transparent; }
+body.ar-active #intro { display: none; }

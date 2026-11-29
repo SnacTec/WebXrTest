@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Winterdorf AR</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- DOM-Overlay: bleibt während der AR-Sitzung sichtbar -->
+  <div id="overlay">
+    <div id="intro">
+      <h1>❄️ Winterdorf AR</h1>
+      <p>Richte die Kamera auf einen Tisch oder den Boden und tippe, um das Dorf zu platzieren.</p>
+      <button id="ar-button" disabled>Prüfe AR-Unterstützung…</button>
+      <p id="message" class="message" hidden></p>
+    </div>
+    <div id="hint" hidden>Bewege das Handy langsam, bis der Ring erscheint – dann antippen.</div>
+    <button id="exit-button" hidden>✕ Beenden</button>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
