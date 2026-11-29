@@ -1,35 +1,14 @@
-// Zentrale Einstellungen. Hier lassen sich später GLB-Modelle eintragen.
-//
-// Jedes Modell ist entweder `null` (→ Platzhalter aus Grundformen) oder ein
-// Objekt { url, scale, rotationY, offsetY }. Schlägt das Laden fehl, wird
-// automatisch der Platzhalter verwendet.
-//
-// Beispiel:
-//   house: { url: 'models/house.glb', scale: 0.1, rotationY: 0, offsetY: 0 },
-
+// Zentrale Einstellungen für den Schneefall im Zimmer.
 export const CONFIG = {
-  // Gesamtgröße des Dorfes (1 = ca. 80 cm Durchmesser inkl. Schlittenbahn).
-  // Für einen Tisch passt 0.6–1, für den Boden 1.5–3.
-  sceneScale: 1,
-
-  models: {
-    house: null,   // { url: 'models/house.glb', scale: 1, rotationY: 0, offsetY: 0 }
-    tree: null,    // { url: 'models/tree.glb',  scale: 1, rotationY: 0, offsetY: 0 }
-    sleigh: null,  // { url: 'models/sleigh.glb', scale: 1, rotationY: 0, offsetY: 0 }
-  },
-
-  sleigh: {
-    radius: 0.36,     // Meter (vor sceneScale)
-    height: 0.0,      // 0 = am Boden; > 0 lässt ihn fliegen
-    speed: 0.5,       // Radiant pro Sekunde (≈ 12,5 s pro Runde)
-    bobAmplitude: 0.008,
-  },
-
   snow: {
-    count: 1200,
-    radius: 0.45,
-    height: 0.6,
-    fallSpeed: 0.08,  // Meter pro Sekunde
-    size: 0.008,
+    count: 12000,     // Anzahl Schneeflocken
+    radius: 8,        // Meter – Radius des Schneebereichs um dich herum
+    height: 4,        // Meter – Flocken starten 4 m über dem Boden
+    fallSpeed: 0.6,   // Meter pro Sekunde (mittlere Fallgeschwindigkeit)
+    sway: 0.25,       // Stärke des seitlichen Taumelns
+    size: 0.018,      // Flockengröße in Metern
+    maxPixelSize: 48, // Obergrenze, damit Flocken direkt vor der Kamera nicht riesig werden
   },
+  // Wird ohne erkannte Fläche platziert: Boden ≈ so weit unter der Kamera
+  fallbackFloorBelowCamera: 1.4,
 };

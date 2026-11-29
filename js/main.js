@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { createHouse, createTree, createSleigh, loadModel } from './models.js';
 import { Snowfall } from './snow.js';
 
 // ---------- DOM ----------
@@ -16,15 +15,11 @@ const fallbackButton = document.getElementById('fallback-button');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.xr.enabled = true;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 50);
-
-scene.add(new THREE.HemisphereLight(0xdbeafe, 0x334155, 1.6));
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 50);
 
 // ---------- Ring (Reticle) ----------
 const reticle = new THREE.Mesh(
@@ -36,98 +31,19 @@ reticle.matrixAutoUpdate = false;
 reticle.visible = false;
 scene.add(reticle);
 
-// ---------- Dorf ----------
-const village = new THREE.Group();
-village.scale.setScalar(CONFIG.sceneScale);
-scene.add(village);
-
-const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-sun.position.set(0.4, 1, 0.3);
-sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-const s = 0.5 * CONFIG.sceneScale;
-Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 0.01, far: 3 * CONFIG.sceneScale });
-sun.shadow.bias = -0.0005;
-village.add(sun, sun.target);
-
-// Schneebedeckter Untergrund
-const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(0.42, 48).rotateX(-Math.PI / 2),
-  new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 1 })
-);
-ground.receiveShadow = true;
-village.add(ground);
-
-// Spur der Schlittenbahn
-const track = new THREE.Mesh(
-  new THREE.RingGeometry(CONFIG.sleigh.radius - 0.02, CONFIG.sleigh.radius + 0.02, 64).rotateX(-Math.PI / 2),
-  new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 1 })
-);
-track.position.y = 0.001;
-track.receiveShadow = true;
-village.add(track);
-
-let sleigh = null;
+// ---------- Schnee ----------
+// Ursprung der Gruppe = Boden direkt unter dir; der Schnee fällt aus 4 m Höhe.
+const snowArea = new THREE.Group();
 const snow = new Snowfall(CONFIG.snow);
-village.add(snow.points);
-
-async function buildVillage() {
-  const m = CONFIG.models;
-  const houses = [
-    { x: -0.12, z: 0.06, ry: 0.5 },
-    { x: 0.13, z: 0.04, ry: -0.6 },
-    { x: 0.0, z: -0.14, ry: 0.05 },
-  ];
-  for (let i = 0; i < houses.length; i++) {
-    const h = await loadModel(m.house, () => createHouse(i));
-    h.position.set(houses[i].x, 0, houses[i].z);
-    h.rotation.y = houses[i].ry;
-    village.add(h);
-  }
-
-  const trees = [
-    [0.0, 0.14, 1.1], [-0.2, -0.1, 1.2], [0.2, -0.12, 1.0], [-0.06, -0.03, 0.7],
-    [0.07, -0.02, 0.8], [-0.24, 0.12, 0.9], [0.23, 0.17, 1.15], [-0.12, -0.24, 0.85],
-    [0.12, -0.25, 0.95], [0.27, -0.01, 0.7],
-  ];
-  for (const [x, z, size] of trees) {
-    const t = await loadModel(m.tree, () => createTree(size));
-    t.position.set(x, 0, z);
-    t.rotation.y = Math.random() * Math.PI * 2;
-    village.add(t);
-  }
-
-  sleigh = await loadModel(m.sleigh, createSleigh);
-  village.add(sleigh);
-}
-buildVillage();
-
-// ---------- Animation ----------
-const clock = new THREE.Clock();
-let sleighAngle = 0;
-
-function animate(dt, time) {
-  if (sleigh) {
-    const { radius, height, speed, bobAmplitude } = CONFIG.sleigh;
-    sleighAngle += speed * dt;
-    sleigh.position.set(
-      Math.cos(sleighAngle) * radius,
-      height + Math.abs(Math.sin(time * 8)) * bobAmplitude,
-      Math.sin(sleighAngle) * radius
-    );
-    // Fahrtrichtung = Tangente; Modell blickt nach +Z
-    sleigh.rotation.y = -sleighAngle;
-  }
-  snow.update(dt, time);
-}
+snowArea.add(snow.points);
+scene.add(snowArea);
 
 // ---------- Vorschau ohne AR (Desktop / nicht unterstützt) ----------
 let previewMode = true;
 function updatePreviewCamera(time) {
-  // im Hochformat weiter weg, damit das ganze Dorf ins Bild passt
-  const r = Math.max(1, 0.85 / camera.aspect) * CONFIG.sceneScale;
-  camera.position.set(Math.sin(time * 0.15) * r, 0.55 * r, Math.cos(time * 0.15) * r);
-  camera.lookAt(0, 0.3 * CONFIG.sceneScale, 0); // Dorf im unteren Bildbereich
+  // Wie ein Mensch im Zimmer: Augenhöhe 1,6 m, langsam umsehen
+  camera.position.set(0, 1.6, 0);
+  camera.rotation.set(0.15, time * 0.1, 0, 'YXZ');
 }
 
 // ---------- WebXR / Hit-Test ----------
@@ -147,7 +63,6 @@ async function requestHitTest(session) {
   try {
     const viewerSpace = await session.requestReferenceSpace('viewer');
     try {
-      // Flächen + Feature-Punkte: liefert schneller Treffer, auch auf wenig strukturierten Flächen
       hitTestSource = await session.requestHitTestSource({ space: viewerSpace, entityTypes: ['plane', 'point'] });
     } catch {
       hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
@@ -166,6 +81,9 @@ function onXRFrame(frame, time) {
     requestHitTest(session);
   }
 
+  // Nach dem Start wird der Ring nicht mehr gebraucht
+  if (placed) { reticle.visible = false; return; }
+
   const viewerPose = refSpace ? frame.getViewerPose(refSpace) : null;
   if (!viewerPose) {
     reticle.visible = false;
@@ -182,46 +100,39 @@ function onXRFrame(frame, time) {
     everHit = true;
     reticle.matrix.fromArray(pose.transform.matrix);
     reticle.material.opacity = 0.65 + 0.3 * Math.sin(time * 4);
-    setStatus('Fläche erkannt ✓');
+    setStatus('Boden erkannt ✓ – antippen');
   } else {
     reticle.visible = false;
     setStatus(viewerPose.emulatedPosition
       ? 'Tracking eingeschränkt – mehr Licht, Handy langsam bewegen.'
-      : 'Suche Fläche … Kamera schräg auf Tisch/Boden richten.');
+      : 'Suche Boden … Kamera schräg auf den Boden richten.');
   }
 
-  // Ausweg, falls nach einigen Sekunden noch keine Fläche gefunden wurde
-  if (!everHit && !placed && time - arStartTime > 8) fallbackButton.hidden = false;
+  if (!everHit && time - arStartTime > 8) fallbackButton.hidden = false;
 }
 
-function placeVillage(position) {
-  village.position.copy(position);
-  // Dorf so drehen, dass die Haustüren zur Kamera zeigen
+/** Schneebereich um die aktuelle Position herum auf Bodenhöhe floorY starten. */
+function startSnow(floorY) {
   const camPos = new THREE.Vector3();
   renderer.xr.getCamera().getWorldPosition(camPos);
-  village.rotation.y = Math.atan2(camPos.x - position.x, camPos.z - position.z);
-  village.visible = true;
+  snowArea.position.set(camPos.x, floorY, camPos.z);
+  snowArea.visible = true;
   placed = true;
+  reticle.visible = false;
   fallbackButton.hidden = true;
-  hint.textContent = 'Erneut tippen, um das Dorf zu versetzen.';
+  statusEl.hidden = true;
+  hint.hidden = true;
 }
 
 function onSelect() {
-  if (!reticle.visible) return;
-  placeVillage(new THREE.Vector3().setFromMatrixPosition(reticle.matrix));
+  if (placed || !reticle.visible) return;
+  startSnow(new THREE.Vector3().setFromMatrixPosition(reticle.matrix).y);
 }
 
-// Ohne erkannte Fläche: ca. 1 m vor die Kamera, etwas unterhalb der Augenhöhe
 function placeWithoutSurface() {
-  const cam = renderer.xr.getCamera();
-  const pos = new THREE.Vector3();
-  const dir = new THREE.Vector3();
-  cam.getWorldPosition(pos);
-  cam.getWorldDirection(dir);
-  dir.y = 0;
-  if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1);
-  dir.normalize();
-  placeVillage(pos.addScaledVector(dir, 1.0).add(new THREE.Vector3(0, -0.6, 0)));
+  const camPos = new THREE.Vector3();
+  renderer.xr.getCamera().getWorldPosition(camPos);
+  startSnow(camPos.y - CONFIG.fallbackFloorBelowCamera);
 }
 
 async function startAR() {
@@ -235,16 +146,15 @@ async function startAR() {
     placed = false;
     everHit = false;
     hitTestError = null;
-    village.visible = false;
-    village.position.set(0, 0, 0);
-    village.rotation.set(0, 0, 0);
+    snowArea.visible = false;
+    snowArea.position.set(0, 0, 0);
 
     renderer.xr.setReferenceSpaceType('local');
     await renderer.xr.setSession(session);
     arStartTime = clock.elapsedTime;
 
     document.body.classList.add('ar-active');
-    hint.textContent = 'Kamera auf Tisch oder Boden richten, bis der Ring erscheint – dann antippen.';
+    hint.textContent = 'Kamera auf den Boden richten, bis der Ring erscheint – dann antippen.';
     hint.hidden = false;
     statusEl.hidden = false;
     exitButton.hidden = false;
@@ -254,7 +164,7 @@ async function startAR() {
   } catch (err) {
     console.error(err);
     previewMode = true;
-    village.visible = true;
+    snowArea.visible = true;
     showMessage(`AR konnte nicht gestartet werden: ${err.message || err}`);
   }
 }
@@ -265,9 +175,9 @@ function onSessionEnd() {
   hitTestRequested = false;
   reticle.visible = false;
   previewMode = true;
-  village.visible = true;
-  village.position.set(0, 0, 0);
-  village.rotation.set(0, 0, 0);
+  placed = false;
+  snowArea.visible = true;
+  snowArea.position.set(0, 0, 0);
   document.body.classList.remove('ar-active');
   hint.hidden = true;
   statusEl.hidden = true;
@@ -276,7 +186,7 @@ function onSessionEnd() {
   lastStatus = '';
 }
 
-// Tipp auf den Beenden-Button soll kein „select" (Platzieren) auslösen
+// Tipps auf Buttons sollen kein „select" auslösen
 for (const btn of [exitButton, fallbackButton]) {
   btn.addEventListener('beforexrselect', (e) => e.preventDefault());
 }
@@ -297,7 +207,7 @@ async function checkSupport() {
   }
   if (!('xr' in navigator)) {
     arButton.textContent = 'AR nicht unterstützt';
-    showMessage('Dieser Browser unterstützt kein WebXR. Bitte Chrome auf einem ARCore-fähigen Android-Gerät verwenden. Unten siehst du eine Vorschau des Dorfes.');
+    showMessage('Dieser Browser unterstützt kein WebXR. Bitte Chrome auf einem ARCore-fähigen Android-Gerät verwenden. Im Hintergrund siehst du eine Vorschau.');
     return;
   }
   try {
@@ -307,7 +217,7 @@ async function checkSupport() {
       arButton.textContent = 'AR starten';
     } else {
       arButton.textContent = 'AR nicht unterstützt';
-      showMessage('WebXR-AR (immersive-ar) wird auf diesem Gerät nicht unterstützt. Benötigt wird Chrome auf Android mit „Google Play-Dienste für AR" (ARCore). Unten siehst du eine Vorschau des Dorfes.');
+      showMessage('WebXR-AR (immersive-ar) wird auf diesem Gerät nicht unterstützt. Benötigt wird Chrome auf Android mit „Google Play-Dienste für AR" (ARCore). Im Hintergrund siehst du eine Vorschau.');
     }
   } catch (err) {
     arButton.textContent = 'AR nicht unterstützt';
@@ -317,12 +227,13 @@ async function checkSupport() {
 checkSupport();
 
 // ---------- Render-Loop ----------
+const clock = new THREE.Clock();
 renderer.setAnimationLoop((timestamp, frame) => {
   const dt = Math.min(clock.getDelta(), 0.1);
   const time = clock.elapsedTime;
   if (frame) onXRFrame(frame, time);
   if (previewMode) updatePreviewCamera(time);
-  if (previewMode || placed) animate(dt, time);
+  if (previewMode || placed) snow.update(dt, time);
   renderer.render(scene, camera);
 });
 
