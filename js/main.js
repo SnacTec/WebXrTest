@@ -9,6 +9,8 @@ const arButton = document.getElementById('ar-button');
 const exitButton = document.getElementById('exit-button');
 const hint = document.getElementById('hint');
 const message = document.getElementById('message');
+const statusEl = document.getElementById('status');
+const fallbackButton = document.getElementById('fallback-button');
 
 // ---------- Three.js Grundgerüst ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -26,9 +28,10 @@ scene.add(new THREE.HemisphereLight(0xdbeafe, 0x334155, 1.6));
 
 // ---------- Ring (Reticle) ----------
 const reticle = new THREE.Mesh(
-  new THREE.RingGeometry(0.06, 0.08, 40).rotateX(-Math.PI / 2),
-  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })
+  new THREE.RingGeometry(0.07, 0.09, 40).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide })
 );
+reticle.renderOrder = 999;
 reticle.matrixAutoUpdate = false;
 reticle.visible = false;
 scene.add(reticle);
@@ -116,7 +119,6 @@ function animate(dt, time) {
     sleigh.rotation.y = -sleighAngle;
   }
   snow.update(dt, time);
-  if (reticle.visible) reticle.material.opacity = 0.6 + 0.3 * Math.sin(time * 4);
 }
 
 // ---------- Vorschau ohne AR (Desktop / nicht unterstützt) ----------
@@ -131,64 +133,128 @@ function updatePreviewCamera(time) {
 // ---------- WebXR / Hit-Test ----------
 let hitTestSource = null;
 let hitTestRequested = false;
+let hitTestError = null;
 let placed = false;
+let arStartTime = 0;
+let everHit = false;
+let lastStatus = '';
 
-function onXRFrame(frame) {
+function setStatus(text) {
+  if (text !== lastStatus) { statusEl.textContent = text; lastStatus = text; }
+}
+
+async function requestHitTest(session) {
+  try {
+    const viewerSpace = await session.requestReferenceSpace('viewer');
+    try {
+      // Flächen + Feature-Punkte: liefert schneller Treffer, auch auf wenig strukturierten Flächen
+      hitTestSource = await session.requestHitTestSource({ space: viewerSpace, entityTypes: ['plane', 'point'] });
+    } catch {
+      hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
+    }
+  } catch (err) {
+    hitTestError = err.message || String(err);
+    console.error('Hit-Test nicht verfügbar', err);
+  }
+}
+
+function onXRFrame(frame, time) {
   const session = renderer.xr.getSession();
+  const refSpace = renderer.xr.getReferenceSpace();
   if (!hitTestRequested) {
     hitTestRequested = true;
-    session.requestReferenceSpace('viewer')
-      .then((viewerSpace) => session.requestHitTestSource({ space: viewerSpace }))
-      .then((source) => { hitTestSource = source; })
-      .catch((err) => console.error('Hit-Test nicht verfügbar', err));
+    requestHitTest(session);
   }
-  if (!hitTestSource) return;
+
+  const viewerPose = refSpace ? frame.getViewerPose(refSpace) : null;
+  if (!viewerPose) {
+    reticle.visible = false;
+    setStatus('Tracking startet … Handy langsam hin und her bewegen.');
+    return;
+  }
+  if (hitTestError) { setStatus(`Hit-Test-Fehler: ${hitTestError}`); return; }
+  if (!hitTestSource) { setStatus('Hit-Test wird vorbereitet …'); return; }
 
   const results = frame.getHitTestResults(hitTestSource);
-  if (results.length > 0) {
-    const pose = results[0].getPose(renderer.xr.getReferenceSpace());
+  const pose = results.length > 0 ? results[0].getPose(refSpace) : null;
+  if (pose) {
     reticle.visible = true;
+    everHit = true;
     reticle.matrix.fromArray(pose.transform.matrix);
+    reticle.material.opacity = 0.65 + 0.3 * Math.sin(time * 4);
+    setStatus('Fläche erkannt ✓');
   } else {
     reticle.visible = false;
+    setStatus(viewerPose.emulatedPosition
+      ? 'Tracking eingeschränkt – mehr Licht, Handy langsam bewegen.'
+      : 'Suche Fläche … Kamera schräg auf Tisch/Boden richten.');
   }
+
+  // Ausweg, falls nach einigen Sekunden noch keine Fläche gefunden wurde
+  if (!everHit && !placed && time - arStartTime > 8) fallbackButton.hidden = false;
+}
+
+function placeVillage(position) {
+  village.position.copy(position);
+  // Dorf so drehen, dass die Haustüren zur Kamera zeigen
+  const camPos = new THREE.Vector3();
+  renderer.xr.getCamera().getWorldPosition(camPos);
+  village.rotation.y = Math.atan2(camPos.x - position.x, camPos.z - position.z);
+  village.visible = true;
+  placed = true;
+  fallbackButton.hidden = true;
+  hint.textContent = 'Erneut tippen, um das Dorf zu versetzen.';
 }
 
 function onSelect() {
   if (!reticle.visible) return;
-  village.position.setFromMatrixPosition(reticle.matrix);
-  // Dorf so drehen, dass die Haustüren zur Kamera zeigen
-  const camPos = new THREE.Vector3();
-  renderer.xr.getCamera().getWorldPosition(camPos);
-  village.rotation.y = Math.atan2(camPos.x - village.position.x, camPos.z - village.position.z);
-  village.visible = true;
-  placed = true;
-  hint.textContent = 'Erneut tippen, um das Dorf zu versetzen.';
+  placeVillage(new THREE.Vector3().setFromMatrixPosition(reticle.matrix));
+}
+
+// Ohne erkannte Fläche: ca. 1 m vor die Kamera, etwas unterhalb der Augenhöhe
+function placeWithoutSurface() {
+  const cam = renderer.xr.getCamera();
+  const pos = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  cam.getWorldPosition(pos);
+  cam.getWorldDirection(dir);
+  dir.y = 0;
+  if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1);
+  dir.normalize();
+  placeVillage(pos.addScaledVector(dir, 1.0).add(new THREE.Vector3(0, -0.6, 0)));
 }
 
 async function startAR() {
   try {
     const session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['hit-test'],
-      optionalFeatures: ['dom-overlay', 'local-floor'],
+      optionalFeatures: ['dom-overlay'],
       domOverlay: { root: overlay },
     });
-    renderer.xr.setReferenceSpaceType('local');
-    await renderer.xr.setSession(session);
-
     previewMode = false;
     placed = false;
+    everHit = false;
+    hitTestError = null;
     village.visible = false;
     village.position.set(0, 0, 0);
+    village.rotation.set(0, 0, 0);
+
+    renderer.xr.setReferenceSpaceType('local');
+    await renderer.xr.setSession(session);
+    arStartTime = clock.elapsedTime;
+
     document.body.classList.add('ar-active');
-    hint.textContent = 'Bewege das Handy langsam, bis der Ring erscheint – dann antippen.';
+    hint.textContent = 'Kamera auf Tisch oder Boden richten, bis der Ring erscheint – dann antippen.';
     hint.hidden = false;
+    statusEl.hidden = false;
     exitButton.hidden = false;
 
     session.addEventListener('select', onSelect);
     session.addEventListener('end', onSessionEnd);
   } catch (err) {
     console.error(err);
+    previewMode = true;
+    village.visible = true;
     showMessage(`AR konnte nicht gestartet werden: ${err.message || err}`);
   }
 }
@@ -204,11 +270,17 @@ function onSessionEnd() {
   village.rotation.set(0, 0, 0);
   document.body.classList.remove('ar-active');
   hint.hidden = true;
+  statusEl.hidden = true;
+  fallbackButton.hidden = true;
   exitButton.hidden = true;
+  lastStatus = '';
 }
 
 // Tipp auf den Beenden-Button soll kein „select" (Platzieren) auslösen
-exitButton.addEventListener('beforexrselect', (e) => e.preventDefault());
+for (const btn of [exitButton, fallbackButton]) {
+  btn.addEventListener('beforexrselect', (e) => e.preventDefault());
+}
+fallbackButton.addEventListener('click', placeWithoutSurface);
 exitButton.addEventListener('click', () => renderer.xr.getSession()?.end());
 arButton.addEventListener('click', startAR);
 
@@ -248,7 +320,7 @@ checkSupport();
 renderer.setAnimationLoop((timestamp, frame) => {
   const dt = Math.min(clock.getDelta(), 0.1);
   const time = clock.elapsedTime;
-  if (frame) onXRFrame(frame);
+  if (frame) onXRFrame(frame, time);
   if (previewMode) updatePreviewCamera(time);
   if (previewMode || placed) animate(dt, time);
   renderer.render(scene, camera);
